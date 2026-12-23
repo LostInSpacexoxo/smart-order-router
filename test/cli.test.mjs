@@ -25,6 +25,7 @@ test('CLI plan, execute, resume, inspect and cancel', async (t) => {
   assert.match(cli('plan', ...route).stdout, /Best single gate/);
   assert.equal(json('execute', ...route, ...state).receipts[0].state, 'simulated');
   assert.equal(json('execute', ...state).receipts[0].state, 'simulated');
+  assert.equal(cli('execute', ...state, '--venue-notional', 'gate=1').status, 1);
   assert.equal(json('status', ...state).daily.simulated, '50.1');
   assert.equal(json('cancel', ...state).route.receipts[0].state, 'canceled');
   assert.equal(cli('execute', ...route, ...state, '--live').status, 1);

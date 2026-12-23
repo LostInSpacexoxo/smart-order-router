@@ -166,7 +166,22 @@ async function main() {
   const execute = cmd !== 'plan';
   check(execute || !v.live, 'Live mode requires execute or cancel');
   let plan: RoutePlan | undefined;
-  if (!(execute && routeId && !v.symbol && !v.side && !v.quantity)) {
+  const resume = execute && routeId && !v.symbol && !v.side && !v.quantity;
+  if (resume) {
+    const routingOptions = [
+      v.exchanges,
+      v.market,
+      v['fee-bps'],
+      v['venue-quantity'],
+      v['venue-notional'],
+      v['venue-slippage'],
+      v['protection-bps'],
+    ];
+    check(
+      routingOptions.every((value) => value === undefined),
+      'Resuming uses the recorded allocation. Supply routing options with a new plan',
+    );
+  } else {
     const symbol = v.symbol?.toUpperCase(),
       side = v.side;
     check(
