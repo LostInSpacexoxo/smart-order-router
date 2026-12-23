@@ -60,7 +60,7 @@ test('all credentials checked up front, ambiguous submissions quarantined and sa
 test('kernel lock excludes another process and survives holder exit without stale lock',async t=>{
   const opts=await setup(t);
   const code=`import fs from 'node:fs'; import lock from 'fs-native-extensions'; const fd=fs.openSync(process.argv[1],'a+'); process.exit(lock.tryLock(fd)?0:23);`;
-  const run=()=>spawnSync(process.execPath,['--input-type=module','-e',code,opts.journal.path]).status;
+  const run=()=>spawnSync(process.execPath,['--import','./test/offline.mjs','--input-type=module','-e',code,opts.journal.path]).status;
   await opts.journal.transaction(async()=>assert.equal(run(),23));
   assert.equal(run(),0);
   await executeRoute(plan,opts);

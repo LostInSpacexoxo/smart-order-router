@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
+import {newClientId} from '../dist/orders.js';
 import {createAdapters,fetchSnapshots} from '../dist/adapters.js';
 
 const depth={asks:[['101','8'],['100','4']],bids:[['99','2']]};
@@ -47,7 +47,9 @@ for (const [venue,market,client,rule,r,book,b,submit,ack,cancel,cancelAck] of ro
     assert.equal(snapshot.rules.multiplier,contracts?'0.01':'1');
     assert.equal(snapshot.rules.stepSize,contracts?'1':'0.01');
     const child={exchange:venue,nativeSize:'2',limitPrice:'101'};
-    assert.equal(await adapters.submit(ctx,child,randomUUID()),'123');
+    const clientId=newClientId(venue,market);
+    assert.equal(await adapters.submit(ctx,child,clientId),'123');
+    assert.ok(JSON.stringify(calls[2]).includes(clientId));
     await adapters.cancel(ctx,child,'123');
     assert.match(JSON.stringify(calls[2]),/101/);
     assert.match(JSON.stringify(calls[3]),/123/);

@@ -3,7 +3,7 @@ import { createAdapters, type Adapters } from './adapters.js';
 import { credentials } from './clients.js';
 import { D, check, dec, exchange, pair, RouterError, type Child, type Exchange, type Numeric, type RoutePlan } from './model.js';
 import { RouteJournal, dailyUsage, validId, type Intent } from './journal.js';
-import { receipt } from './orders.js';
+import { newClientId, receipt } from './orders.js';
 
 export interface RiskCaps {
   maxNotional?: Numeric; maxVenueNotional?: Numeric; maxDailyNotional?: Numeric; maxSlippageBps?: Numeric;
@@ -75,7 +75,7 @@ export async function executeRoute(plan:RoutePlan | undefined, options:Execution
       if (c.state!=='ready') continue;
       check(route.created.startsWith(timestamp().slice(0,10)),'Unsubmitted child reservation expired at UTC midnight');
       const child=intent.children.find(i=>i.exchange===c.exchange)!;
-      const clientId=randomUUID();
+      const clientId=newClientId(c.exchange,intent.market);
       const entry={type:'child',routeId:id,exchange:c.exchange} as const;
       await tx.append({...entry,at:timestamp(),state:'submitting',clientId});
       let orderId: string;
