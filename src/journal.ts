@@ -1,7 +1,7 @@
 import { open, type FileHandle } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import fsx from 'fs-native-extensions';
-import { D, check, RouterError, type Child, type Exchange, type Market, type Side } from './model.js';
+import { D, check, dec, RouterError, type Child, type Exchange, type Market, type Side } from './model.js';
 
 export interface Intent {
   symbol: string; market: Market; side: Side; requested: string; top: string; children: Child[];
@@ -82,7 +82,12 @@ export class RouteJournal {
       return await work(new Transaction(routes,file));
     } finally { await file.close(); }
   }
-  status() {
-    return this.transaction(async tx=>({daily:dailyUsage(tx.routes.values(),new Date().toISOString().slice(0,10)),routes:[...tx.routes.values()]}));
+  status(maxDailyNotional: string | number = 500) {
+    const cap = dec(maxDailyNotional,'daily cap',true);
+    return this.transaction(async tx=>{
+      const used = dailyUsage(tx.routes.values(),new Date().toISOString().slice(0,10));
+      return {daily:{...used,limit:cap.toFixed(),remainingLive:D.max(0,cap.minus(used.live)).toFixed(),
+        remainingSimulated:D.max(0,cap.minus(used.simulated)).toFixed()},routes:[...tx.routes.values()]};
+    });
   }
 }

@@ -42,3 +42,13 @@ test('rejects crossed books, invalid decimals, unsupported settlement and duplic
   assert.throws(()=>planSmartRoute(req,[b,b]));
   assert.match(planSmartRoute({...req,market:'perp',symbol:'BTC/USDC:USDC'},[b]).skipped[0].reason,/settlement/);
 });
+test('minimum spanning two levels consumes the second level and reports binding guard',()=>{
+  const b=book('gate',[[100,'.99'],[102,2]],[],{minNotional:100});
+  const p=planSmartRoute(req,[b]);
+  assert.equal(p.notional,'100.02');assert.equal(p.children[0].worstBookPrice,'102');
+  assert.match(planSmartRoute({...req,protectionBps:5,maxSlippageBps:1},[b]).skipped[0].reason,/slippage/);
+});
+test('reserves an executable lot when the cheapest venue would strand base quantity',()=>{
+  const p=planSmartRoute({...req,quantity:10},[book('gate',[[100,8]],[],{stepSize:4}),book('okx',[[101,9]],[],{stepSize:3})]);
+  assert.equal(p.unfilled,'0');assert.deepEqual(p.children.map(c=>c.quantity),['4','6']);
+});

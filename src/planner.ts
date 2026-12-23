@@ -57,7 +57,7 @@ function slippage(effective: Decimal, top: Decimal, buy: boolean) {
   return effective.minus(top).div(top).mul(buy ? 10000 : -10000);
 }
 /** Price the next executable lot (including any initial minimum), even across L2 rows. */
-function next(p: Position, remaining: Decimal, top: Decimal) {
+function next(p: Position, remaining: Decimal, top: Decimal, bulk = true) {
   const {v} = p;
   const bound = D.min(remaining, v.capQuantity.minus(p.qty));
   let available = zero, cost = zero;
@@ -65,15 +65,18 @@ function next(p: Position, remaining: Decimal, top: Decimal) {
     const {price,size} = v.depth[i], unused = size.minus(i === p.index ? p.used : 0);
     const limit = limitAt(v, price);
     if (!limit.gt(0) || slippage(limit.mul(v.factor),top,v.buy).gt(v.guard)) return;
-    const reservePrice = v.buy ? limit : v.depth[0].price;
+    const reservePrice = v.buy ? limit : top;
     const cap = D.min(bound, v.capNotional.div(reservePrice).minus(p.qty));
     const maxLots = D.min(cap, available.plus(unused)).div(v.step).floor();
-    const minLots = D.max(v.step, v.minSize.minus(p.qty), v.minNotional.div(limit).minus(p.qty)).div(v.step).ceil();
+    const missingValue = v.minNotional.minus(p.cost).minus(cost);
+    const needed = D.max(v.minSize.minus(p.qty), v.minNotional.div(limit).minus(p.qty),
+      available.plus(missingValue.div(price)));
+    // A lot ending on this row must consume some of it.
+    const minLots = D.max(available.div(v.step).floor().plus(1), needed.div(v.step).ceil());
     if (maxLots.gte(minLots)) {
       // Only equal marginal prices can be consumed in bulk without re-ranking.
-      const qty = (available.isZero() && minLots.eq(1) ? maxLots : minLots).mul(v.step);
+      const qty = (bulk && available.isZero() && minLots.eq(1) ? maxLots : minLots).mul(v.step);
       const last = qty.minus(available);
-      if (last.lte(0)) return;
       const delta = cost.plus(last.mul(price));
       const exhausted = last.eq(unused);
       return {
@@ -87,9 +90,21 @@ function next(p: Position, remaining: Decimal, top: Decimal) {
     if (available.gte(cap)) return;
   }
 }
-function allocate(venues: Venue[], target: Decimal, top: Decimal) {
+function exclusion(v: Venue, target: Decimal, top: Decimal) {
+  if (next(start(v),target,top)) return 'Outside selected allocation';
+  const limit = limitAt(v,v.depth[0].price);
+  if (!limit.gt(0) || slippage(limit.mul(v.factor),top,v.buy).gt(v.guard)) return 'Protected price exceeds slippage guard';
+  const minimum = D.max(v.step,v.minSize);
+  if (target.lt(minimum)) return 'Parent quantity below venue minimum lot';
+  if (v.capQuantity.lt(minimum)) return 'Venue quantity cap below minimum lot';
+  if (v.capNotional.lt(D.max(v.minNotional,minimum.mul(v.buy ? limit : top)))) return 'Venue notional cap below executable minimum';
+  if (v.minNotional.gt(0)) return 'Insufficient eligible liquidity for minimum notional';
+  return 'Insufficient eligible depth for minimum lot';
+}
+function allocate(venues: Venue[], target: Decimal, top: Decimal, seed?: Position) {
   const positions = venues.map(start);
-  let remaining = target;
+  if (seed) positions[venues.indexOf(seed.v)] = seed;
+  let remaining = target.minus(seed?.qty ?? 0);
   while (remaining.gt(0)) {
     let pick: ReturnType<typeof next>, index = -1;
     for (let i=0; i<positions.length; i++) {
@@ -137,8 +152,7 @@ export function planSmartRoute(req: RouteRequest, books: readonly Snapshot[], un
   const top = tops.length ? (buy ? D.min(...tops) : D.max(...tops)) : null;
   let best: Position[] = [], stats = summarize([],top,buy);
   let single: RoutePlan['bestSingle'] = null;
-  function consider(subset: Venue[]) {
-    const positions = allocate(subset,target,top!);
+  function consider(positions: Position[]) {
     const s = summarize(positions,top,buy);
     if (!s.effectiveVwap) return;
     const better = (x: Estimate) => !x.effectiveVwap || new D(s.effectiveVwap!).cmp(x.effectiveVwap)*(buy ? 1 : -1)<0;
@@ -149,21 +163,35 @@ export function planSmartRoute(req: RouteRequest, books: readonly Snapshot[], un
       stats = s;
     }
   }
-  for (const v of venues) consider([v]);
+  const singles = venues.map(v=>allocate([v],target,top!));
+  for (const positions of singles) consider(positions);
+  const totalAvailable = singles.flat().reduce((n,p)=>n.plus(p.qty),zero);
+  function trySet(subset: Venue[]) {
+    const positions = allocate(subset,target,top!);
+    consider(positions);
+    // A cheaper venue can leave dust that fits no other venue's lot. Try
+    // reserving the smallest executable block on each venue before the walk.
+    if (positions.reduce((n,p)=>n.plus(p.qty),zero).lt(target) && totalAvailable.gte(target)) {
+      for (const v of subset) {
+        const seed = next(start(v),target,top!,false);
+        if (seed) consider(allocate(subset,target,top!,seed.after));
+      }
+    }
+  }
   // Enumerate candidate venue sets when the count binds. Also try excluding venues
   // if lot granularity leaves a remainder in the unconstrained greedy walk.
-  if (venues.length <= max && venues.length > 1) consider(venues);
-  if (venues.length > max || !target.eq(stats.quantity)) {
+  if (venues.length <= max && venues.length > 1) trySet(venues);
+  if (venues.length > max || (totalAvailable.gte(target) && !target.eq(stats.quantity))) {
     for (let mask=1; mask < (1<<venues.length)-1; mask++) {
       const subset = venues.filter((_,i)=>mask & (1<<i));
-      if (subset.length >= 2 && subset.length <= max) consider(subset);
+      if (subset.length >= 2 && subset.length <= max) trySet(subset);
     }
   }
   const benchmark = single as RoutePlan['bestSingle'];
   const savings = benchmark && target.eq(stats.quantity)
     ? new D(benchmark.notional).minus(stats.notional).mul(buy ? 1 : -1).plus(benchmark.fees).minus(stats.fees) : null;
   for (const v of venues) if (!best.some(p=>p.v===v)) {
-    skipped.push({exchange:v.exchange, reason:next(start(v),target,top!) ? 'Outside selected allocation' : 'No executable lot within depth, minimums and caps'});
+    skipped.push({exchange:v.exchange, reason:exclusion(v,target,top!)});
   }
   return { ...stats, requested: target.toFixed(), unfilled: target.minus(stats.quantity).toFixed(), top:top?.toFixed() ?? null,
     symbol:req.symbol, market:req.market, side:req.side, children:best.map(child), skipped, bestSingle:benchmark,

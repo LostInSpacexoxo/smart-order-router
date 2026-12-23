@@ -62,12 +62,12 @@ async function main() {
   const emit=(value:unknown)=>console.log(JSON.stringify(value,null,2));
   const journal=new RouteJournal(v.journal), routeId=v['route-id'];
   if (cmd==='status') {
-    const {daily,routes}=await journal.status();
+    const {daily,routes}=await journal.status(v['max-daily-notional']);
     const selected=routeId ? routes.filter(r=>r.routeId===routeId) : routes;
     check(!routeId || selected.length,'Unknown route ID');
     if (json) emit({daily,routes:selected});
     else {
-      console.log(`UTC ${daily.day}  |  reserved USD  live ${daily.live}  simulated ${daily.simulated}`);
+      console.log(`UTC ${daily.day}  |  reserved USD  live ${daily.live}  simulated ${daily.simulated}  |  daily cap ${daily.limit}`);
       for (const r of selected) console.log(r.routeId,r.live?'live':'simulated',r.intent.symbol,r.reserved,r.receipts.map(c=>c.exchange+'='+c.state).join(' '));
     }
     return;
