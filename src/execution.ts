@@ -7,6 +7,7 @@ import {
   dec,
   exchange,
   pair,
+  priceRounder,
   RouterError,
   type Child,
   type Exchange,
@@ -141,13 +142,33 @@ export async function executeRoute(plan: RoutePlan | undefined, options: Executi
       total.lte(dec(options.maxDailyNotional ?? 500, 'daily cap', true)),
       'Route exceeds UTC daily notional cap',
     );
+    check(
+      !existing?.receipts.some((c) => ['submitting', 'unknown'].includes(c.state)),
+      'Unconfirmed submission. Reconcile child before continuing',
+    );
+    if (live) {
+      const pending = intent.children.filter(
+        (c) => !existing || existing.receipts.some((r) => r.exchange === c.exchange && r.state === 'ready'),
+      );
+      await Promise.all(
+        pending.map(async (child) => {
+          const rules = await adapters.fetchInstrumentRules(child.exchange, intent.symbol, intent.market);
+          const size = new D(child.nativeSize),
+            limit = new D(child.limitPrice);
+          check(
+            new D(child.multiplier).eq(dec(rules.multiplier, 'contract multiplier')) &&
+              size.mod(dec(rules.stepSize, 'lot size')).isZero() &&
+              size.gte(dec(rules.minSize ?? 0, 'minimum size', true)) &&
+              limit.eq(priceRounder(child.exchange, rules)(limit, intent.side === 'buy')) &&
+              limit.mul(child.quantity).gte(dec(rules.minNotional ?? 0, 'minimum notional', true)),
+            'Child conflicts with current instrument rules. Replan before submitting',
+          );
+        }),
+      );
+    }
     if (!existing) await tx.append({ type: 'parent', routeId: id, at: now, live, reserved, intent });
     const route = tx.routes.get(id)!;
     for (const c of route.receipts) {
-      check(
-        !['submitting', 'unknown'].includes(c.state),
-        'Unconfirmed submission. Reconcile child before continuing',
-      );
       if (c.state !== 'ready') continue;
       check(
         route.created.startsWith(timestamp().slice(0, 10)),

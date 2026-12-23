@@ -94,11 +94,15 @@ export async function instrumentRules(
         r.instrument_name === s && r.is_active && (r.instrument_type ?? r.future_type) === 'linear',
         'Expected active linear contract',
       );
-      check(
-        !r.tick_size_steps || (Array.isArray(r.tick_size_steps) && !r.tick_size_steps.length),
-        'Unsupported tiered tick schedule',
-      );
-      return rules(r.tick_size, r.contract_size, r.min_trade_amount);
+      const tiers = r.tick_size_steps ?? [];
+      const steps = Array.isArray(tiers) ? tiers : [tiers];
+      return {
+        ...rules(r.tick_size, r.contract_size, r.min_trade_amount),
+        priceTiers: steps.map((tier) => ({
+          from: dec(tier.above_price, 'tick threshold', true).toFixed(),
+          tickSize: dec(tier.tick_size, 'tier tick size').toFixed(),
+        })),
+      };
     }
     case 'hyperliquid': {
       const c = get('hyperliquid');

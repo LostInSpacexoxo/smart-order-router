@@ -1,5 +1,5 @@
 import type { Decimal } from 'decimal.js';
-import { D, check, dec, exchange, pair, RouterError } from './model.js';
+import { D, check, dec, exchange, pair, priceRounder, RouterError } from './model.js';
 import type { Child, Estimate, Exchange, RoutePlan, RouteRequest, Skipped, Snapshot } from './model.js';
 
 /** Planning assumptions in bps. Account tiers and builder fees can differ. */
@@ -51,7 +51,7 @@ function prepare(req: RouteRequest, book: Snapshot) {
     buy,
     factor: new D(1).plus(fee.div(bps).mul(buy ? 1 : -1)),
     step: dec(rules.stepSize, 'lot size').mul(multiplier),
-    tick: dec(rules.tickSize, 'tick size'),
+    roundPrice: priceRounder(book.exchange, rules),
     minSize: dec(rules.minSize ?? 0, 'minimum size', true).mul(multiplier),
     minNotional: dec(rules.minNotional ?? 0, 'minimum notional', true),
     capQuantity: dec(policy.maxQuantity ?? req.quantity, 'venue quantity cap', true),
@@ -78,9 +78,7 @@ function start(v: Venue): Position {
 }
 function limitAt(v: Venue, price: Decimal) {
   const raw = price.mul(new D(1).plus(v.protection.mul(v.buy ? 1 : -1)));
-  const tick = v.exchange === 'hyperliquid' ? D.max(v.tick, D.min(1, new D(10).pow(raw.e - 4))) : v.tick;
-  const ticks = raw.div(tick);
-  return (v.buy ? ticks.ceil() : ticks.floor()).mul(tick);
+  return v.roundPrice(raw, v.buy);
 }
 function slippage(effective: Decimal, top: Decimal, buy: boolean) {
   return effective

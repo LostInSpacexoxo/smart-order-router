@@ -137,3 +137,8 @@ test('reserves an executable lot when the cheapest venue would strand base quant
     ['4', '6'],
   );
 });
+test('price protection uses the active tier when rounding crosses a tick threshold', () => {
+  const b = book('okx', [[99.99, 2]], [], { tickSize: '.01', priceTiers: [{ from: 100, tickSize: '.5' }] });
+  const p = planSmartRoute({ ...req, protectionBps: 3 }, [b]);
+  assert.equal(p.children[0].limitPrice, '100.5');
+});

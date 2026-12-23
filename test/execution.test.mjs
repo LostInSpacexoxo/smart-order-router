@@ -82,6 +82,7 @@ test('all credentials checked up front, ambiguous submissions quarantined and sa
   delete process.env.OKX_API_PASSPHRASE;
   let calls = 0;
   const adapters = {
+    fetchInstrumentRules: async () => books[0].rules,
     async submit() {
       calls++;
       throw Error('sensitive exchange diagnostic');
@@ -118,6 +119,7 @@ test('crash after parent or first receipt resumes only outstanding children; los
   keys();
   const calls = [];
   const adapters = {
+    fetchInstrumentRules: async () => books[0].rules,
     async submit(_, c) {
       calls.push(c.exchange);
       return 'order-' + c.exchange;
@@ -158,4 +160,22 @@ test('UTC reservations expire and torn writes block new orders', async (t) => {
   assert.equal((await opts.journal.status()).daily.simulated, '20');
   await writeFile(opts.journal.path, '{"type":"parent"');
   await assert.rejects(executeRoute(plan, opts), /damaged/);
+});
+test('live preflight checks all current rules before any child or reservation', async (t) => {
+  keys();
+  let calls = 0;
+  const opts = {
+    ...(await setup(t)),
+    live: true,
+    adapters: {
+      fetchInstrumentRules: async (venue) => ({ ...books[0].rules, stepSize: venue === 'okx' ? 2 : 1 }),
+      submit: async () => {
+        calls++;
+        return '123';
+      },
+    },
+  };
+  await assert.rejects(executeRoute(plan, opts), /current instrument rules/);
+  assert.equal(calls, 0);
+  assert.equal((await opts.journal.status()).routes.length, 0);
 });

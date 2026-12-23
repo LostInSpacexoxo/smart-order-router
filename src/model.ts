@@ -76,11 +76,33 @@ export function pair(input: string, market: Market, venue: Exchange) {
 
 export interface Rules {
   tickSize: Numeric;
+  priceTiers?: readonly { from: Numeric; tickSize: Numeric }[];
   /** Step and minimum size in native order units. */
   stepSize: Numeric;
   multiplier: Numeric;
   minSize?: Numeric;
   minNotional?: Numeric;
+}
+/** Compile the venue's price grid, including thresholds crossed by outward rounding. */
+export function priceRounder(venue: Exchange, rules: Rules) {
+  const baseTick = dec(rules.tickSize, 'tick size');
+  const tiers = (rules.priceTiers ?? [])
+    .map((t) => ({ from: dec(t.from, 'tick threshold', true), tick: dec(t.tickSize, 'tier tick size') }))
+    .sort((a, b) => a.from.cmp(b.from));
+  return (price: Decimal, buy: boolean) => {
+    const round = (tick: Decimal) => {
+      const ticks = price.div(tick);
+      return (buy ? ticks.ceil() : ticks.floor()).mul(tick);
+    };
+    let limit = round(
+      venue === 'hyperliquid' ? D.max(baseTick, D.min(1, new D(10).pow(price.e - 4))) : baseTick,
+    );
+    for (const tier of tiers) {
+      if (D.max(price, limit).lt(tier.from)) break;
+      limit = round(tier.tick);
+    }
+    return limit;
+  };
 }
 export type Level = readonly [price: Numeric, nativeSize: Numeric];
 export interface Book {
