@@ -1,0 +1,6 @@
+node_modules/
+dist/
+*.tgz
+*.jsonl
+*.jsonl.lock*
+.env
