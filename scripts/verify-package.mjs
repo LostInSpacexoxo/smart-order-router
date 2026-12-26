@@ -28,7 +28,7 @@ try {
     );
     run('npm', ['install', '--no-audit', '--no-fund', source], cwd);
     const manifest = JSON.parse(
-      await readFile(join(cwd, 'node_modules/smart-order-router/package.json'), 'utf8'),
+      await readFile(join(cwd, 'node_modules/@lostinspacexoxo/smart-order-router/package.json'), 'utf8'),
     );
     assert.equal(manifest.version, '0.1.0');
     const output = run(join(cwd, 'node_modules/.bin/smart-order-router'), ['--help'], cwd);
@@ -40,7 +40,7 @@ try {
         '-e',
         `
       import assert from 'node:assert/strict';
-      import * as lib from 'smart-order-router';
+      import * as lib from '@lostinspacexoxo/smart-order-router';
       for(const key of ['planSmartRoute','fetchOrderBook','fetchInstrumentRules','fetchSnapshots','createAdapters','RouteJournal','executeRoute','cancelRoute']) assert.equal(typeof lib[key],'function',key);
       assert.equal(lib.exchanges.length,10);
     `,

@@ -1,21 +1,23 @@
 # smart-order-router
 
-## Install from GitHub
+## Install
 
-Use Node.js 20 or newer. From a checkout:
+Use Node.js 20 or newer. Install from npm:
 
 ```sh
+npm install @lostinspacexoxo/smart-order-router
+npx -p @lostinspacexoxo/smart-order-router smart-order-router --help
+```
+
+Or install from GitHub:
+
+```sh
+npm install github:LostInSpacexoxo/smart-order-router
+# or from a checkout:
 git clone https://github.com/LostInSpacexoxo/smart-order-router.git
 cd smart-order-router
 npm install
 node dist/cli.js --help
-```
-
-To add v0.1.0 to an application while npm publishing is rate-limited:
-
-```sh
-npm install git+https://github.com/LostInSpacexoxo/smart-order-router.git
-npx smart-order-router --help
 ```
 
 The router walks L2 liquidity across ten exchanges and builds a fee-adjusted split of a parent quantity into protected limit orders. Public planning and simulated execution are keyless. It uses the Siebly SDKs because their request signing, typed models and consistent exchange wrappers are easy to use. Runtime dependencies install directly from npm.

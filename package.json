@@ -1,5 +1,5 @@
 {
-  "name": "smart-order-router",
+  "name": "@lostinspacexoxo/smart-order-router",
   "version": "0.1.0",
   "description": "Fee-adjusted multi-exchange order book routing and guarded split execution",
   "type": "module",
